@@ -49,3 +49,31 @@ document.getElementById('ping').addEventListener('click', function () { call('pi
 document.getElementById('probe').addEventListener('click', function () { call('probe'); });
 document.getElementById('toggle').addEventListener('click', function () { call('toggleDummy'); });
 document.getElementById('wrong').addEventListener('click', function () { call('ping', 'definitely-wrong-passphrase'); });
+
+async function callVariant(kind) {
+  var endpoint = document.getElementById('endpoint').value.trim();
+  var token = document.getElementById('token').value;
+  if (!endpoint || !token) { log('ERROR: paste URL and passphrase first.'); return; }
+  log('\n--- ping (' + kind + ') from origin ' + location.origin + ' ---');
+  var started = performance.now();
+  try {
+    var opts = { method: 'POST', redirect: 'follow', credentials: 'omit', cache: 'no-store' };
+    if (kind === 'no-cors') {
+      opts.mode = 'no-cors';
+      opts.headers = { 'Content-Type': 'text/plain;charset=utf-8' };
+      opts.body = JSON.stringify({ action: 'ping', token: token });
+    } else {
+      opts.body = new URLSearchParams({ payload: JSON.stringify({ action: 'ping', token: token }) });
+    }
+    var res = await fetch(endpoint, opts);
+    log('Resolved: type=' + res.type + ' status=' + res.status + ' in ' +
+        Math.round(performance.now() - started) + ' ms');
+    if (res.type !== 'opaque') log('Body: ' + (await res.text()).slice(0, 300));
+    else log('Opaque response (expected for no-cors). Check Executions for doPost.');
+  } catch (err) {
+    log('FETCH FAILED after ' + Math.round(performance.now() - started) +
+        ' ms: ' + err.name + ': ' + err.message);
+  }
+}
+document.getElementById('nocors').addEventListener('click', function () { callVariant('no-cors'); });
+document.getElementById('form').addEventListener('click', function () { callVariant('form'); });
