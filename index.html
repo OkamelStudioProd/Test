@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Job Offers spike test</title>
+<style>
+  body { font-family: system-ui, sans-serif; margin: 1rem; max-width: 42rem; }
+  label { display: block; margin-top: 1rem; font-weight: 600; }
+  input { width: 100%; padding: .6rem; margin-top: .3rem; box-sizing: border-box; }
+  button { padding: .7rem 1rem; margin: .8rem .4rem 0 0; font-size: 1rem; }
+  pre { background: #111; color: #eee; padding: 1rem; overflow-x: auto;
+        white-space: pre-wrap; word-break: break-word; min-height: 8rem; }
+</style>
+</head>
+<body>
+<h1>Job Offers spike test</h1>
+<p>This page contains no job data. It only tests whether this origin can
+POST to the Apps Script endpoint and <strong>read</strong> the JSON reply.</p>
+
+<label>Apps Script /exec URL
+  <input id="endpoint" type="url" placeholder="https://script.google.com/macros/s/.../exec" autocomplete="off">
+</label>
+<label>Passphrase (never stored by this page)
+  <input id="token" type="password" autocomplete="off">
+</label>
+
+<div>
+  <button id="ping">1. Ping</button>
+  <button id="probe">2. Sheet probe (counts only)</button>
+  <button id="toggle">3. Toggle dummy</button>
+  <button id="wrong">4. Wrong passphrase</button>
+</div>
+
+<pre id="log">Ready.</pre>
+<script src="app.js"></script>
+</body>
+</html>
