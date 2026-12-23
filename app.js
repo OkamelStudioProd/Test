@@ -18,8 +18,10 @@
   ];
   var FIT_RANK = { Strong: 0, Good: 1, Possible: 2, Stretch: 3 };
   var PEOPLE = [
-    { key: 'oknaa', name: 'Oknaa', field: 'appliedOknaa', letter: 'letterOknaa' },
-    { key: 'khaoula', name: 'Khaoula', field: 'appliedKhaoula', letter: 'letterKhaoula' }
+    { key: 'oknaa', name: 'Oknaa', fullName: 'Mohammad Laadidaoui',
+      field: 'appliedOknaa', letter: 'letterOknaa' },
+    { key: 'khaoula', name: 'Khaoula', fullName: 'Khaoula Ait Mouddar',
+      field: 'appliedKhaoula', letter: 'letterKhaoula' }
   ];
 
   var state = {
@@ -244,12 +246,17 @@
     var strongNeither = o.filter(function (x) {
       return x.fit === 'Strong' && !x.appliedOknaa && !x.appliedKhaoula;
     }).length;
-    els.stats.textContent =
-      o.length + ' offers tracked · Applied Oknaa ' +
-      o.filter(function (x) { return x.appliedOknaa; }).length +
-      ' · Applied Khaoula ' +
-      o.filter(function (x) { return x.appliedKhaoula; }).length +
-      ' · Strong, neither applied ' + strongNeither;
+    var stat = function (n, label) {
+      return '<div class="stat"><span class="stat-num">' + n +
+        '</span><span class="stat-label">' + label + '</span></div>';
+    };
+    els.stats.innerHTML =
+      stat(o.length, 'offers tracked') +
+      stat(o.filter(function (x) { return x.appliedOknaa; }).length,
+        'applied — Oknaa') +
+      stat(o.filter(function (x) { return x.appliedKhaoula; }).length,
+        'applied — Khaoula') +
+      stat(strongNeither, 'Strong, neither applied');
     if (state.lastLoaded) {
       els['last-loaded'].textContent =
         'Synced ' + new Date(state.lastLoaded).toLocaleString();
@@ -357,25 +364,38 @@
     return (segments || []).map(function (s) { return s.text; }).join('');
   }
 
+  function subjectLine(offer, person) {
+    return 'Job Application for ' + offer.title + ' - ' + person.fullName;
+  }
+
   function letterPanel(offer, person) {
     var segments = offer[person.letter] || [];
     var plain = letterPlain(segments);
-    if (!plain.trim()) return '';
     var key = offer.id + '|' + person.key;
     var expanded = !!state.letterExpanded[key];
     var clamp = plain.length > 600 && !expanded;
     return '<div class="letter letter-' + person.key + '">' +
-      '<div class="letter-head"><h3>Cover letter — ' + person.name +
-      '</h3><button type="button" class="btn btn-neutral btn-small" ' +
-      'data-copy="' + person.key + '">Copy</button></div>' +
-      '<div class="letter-body' + (clamp ? ' collapsed' : '') + '">' +
-      letterHtml(segments) + '</div>' +
-      (plain.length > 600
-        ? '<div class="letter-actions"><button type="button" ' +
-          'class="btn btn-neutral btn-small" data-letter-toggle="' +
-          person.key + '">' + (expanded ? 'See less ↑' : 'See more ↓') +
-          '</button></div>'
+      '<div class="letter-head"><h3><span class="dot dot-' + person.key +
+      '"></span>Cover letter — ' + person.name + '</h3>' +
+      (plain.trim()
+        ? '<button type="button" class="btn btn-copy" data-copy="' +
+          person.key + '">Copy</button>'
         : '') +
+      '</div>' +
+      '<div class="subject-row"><span class="subject-label">Subject</span>' +
+      '<span class="subject-text">' + esc(subjectLine(offer, person)) +
+      '</span><button type="button" class="btn btn-copy" ' +
+      'data-copy-subject="' + person.key + '">Copy</button></div>' +
+      (plain.trim()
+        ? '<div class="letter-body' + (clamp ? ' collapsed' : '') + '">' +
+          letterHtml(segments) + '</div>' +
+          (plain.length > 600
+            ? '<div class="letter-actions"><button type="button" ' +
+              'class="btn btn-see-more" data-letter-toggle="' +
+              person.key + '">' + (expanded ? 'See less ↑' : 'See more ↓') +
+              '</button></div>'
+            : '')
+        : '<p class="muted letter-empty">No cover letter yet.</p>') +
       '</div>';
   }
 
@@ -390,13 +410,15 @@
         ? infoPanel('Posting', 'dot-stone', offer.link) : '');
     return '<div class="details">' +
       (panels ? '<div class="info-grid">' + panels + '</div>' : '') +
-      '<div class="cv-actions"><span class="label">Tailored CV:</span>' +
+      '<div class="cv-actions">' +
       PEOPLE.map(function (p) {
-        return '<button type="button" class="btn btn-small cv-btn-' + p.key +
+        return '<button type="button" class="btn cv-btn cv-btn-' + p.key +
           '" data-cv-download="' + p.key + '">↓ Download CV — ' + p.name +
-          '</button>' +
-          '<button type="button" class="btn btn-neutral btn-small" ' +
-          'data-cv-open="' + p.key + '">Open PDF — ' + p.name + '</button>';
+          '</button>';
+      }).join('') +
+      PEOPLE.map(function (p) {
+        return '<button type="button" class="btn cv-open cv-open-' + p.key +
+          '" data-cv-open="' + p.key + '">Open PDF — ' + p.name + '</button>';
       }).join('') + '</div>' +
       '<div class="letters">' +
       PEOPLE.map(function (p) { return letterPanel(offer, p); }).join('') +
@@ -405,19 +427,21 @@
 
   function cardHtml(offer) {
     var expanded = state.expandedId === offer.id;
-    var meta = [offer.employer, offer.country, offer.postDate]
+    var metaRest = [offer.country, offer.postDate]
       .filter(Boolean).join(' · ');
     return '<article class="card" data-id="' + esc(offer.id) + '">' +
       '<div class="card-main"><div class="card-body">' +
-      '<div class="category">' + esc(offer.tabLabel || offer.tab) + '</div>' +
       '<h2>' + esc(offer.title) + ' ' +
       (offer.fit
         ? '<span class="badge' + (offer.fit === 'Strong' ? ' badge-strong' : '') +
-          '">' + esc(offer.fit) + '</span>'
-        : '') + '</h2>' +
-      '<div class="meta">' + esc(meta) + '</div>' +
+          '">' + esc(offer.fit) + '</span> '
+        : '') +
+      '<span class="category">' + esc(offer.tabLabel || offer.tab) +
+      '</span></h2>' +
+      '<div class="meta"><strong>' + esc(offer.employer || '') + '</strong>' +
+      (metaRest ? ' · ' + esc(metaRest) : '') + '</div>' +
       (offer.workplace
-        ? '<div class="meta">' + esc(offer.workplace) + '</div>' : '') +
+        ? '<div class="meta workplace">' + esc(offer.workplace) + '</div>' : '') +
       '<div class="card-actions">' +
       '<button type="button" class="btn btn-teal' + (expanded ? ' is-hide' : '') +
       '" data-details>' + (expanded ? 'Hide details' : 'Details & letters') +
@@ -461,6 +485,11 @@
       card.querySelectorAll('[data-copy]').forEach(function (btn) {
         btn.addEventListener('click', function () {
           copyLetter(offer, btn.getAttribute('data-copy'), btn);
+        });
+      });
+      card.querySelectorAll('[data-copy-subject]').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          copySubject(offer, btn.getAttribute('data-copy-subject'), btn);
         });
       });
       card.querySelectorAll('[data-letter-toggle]').forEach(function (btn) {
@@ -520,6 +549,24 @@
       toast('Save failed — change reverted.', true);
       renderCards(); renderStats(); renderTabs();
     });
+  }
+
+  /* ---------- copy email subject ---------- */
+  function copySubject(offer, personKey, btn) {
+    var person = PEOPLE.filter(function (p) { return p.key === personKey; })[0];
+    var text = subjectLine(offer, person);
+    function done() {
+      btn.textContent = '✓ Copied';
+      notice(person.name + "'s email subject copied — " + offer.title + '.');
+      setTimeout(function () { btn.textContent = 'Copy'; }, 2500);
+    }
+    function failed() {
+      notice('Copy failed — select the subject text manually.', true);
+      toast('Copy failed — select the subject text manually.', true);
+    }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(done).catch(failed);
+    } else failed();
   }
 
   /* ---------- copy letter (rich text, links preserved) ---------- */

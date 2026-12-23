@@ -26,14 +26,14 @@
 <!-- Main interface -->
 <main id="app" hidden>
   <header class="topbar">
-    <div>
-      <h1>Job Offers</h1>
-      <p id="stats" class="muted stats">Loading…</p>
-      <p id="last-loaded" class="muted small"></p>
+    <div class="topbar-main">
+      <h1 class="visually-hidden">Job Offers</h1>
+      <div id="stats" class="stats" aria-label="Tracking numbers"></div>
     </div>
     <div class="topbar-actions">
-      <button id="refresh" class="btn btn-neutral" type="button">Refresh</button>
-      <button id="lock" class="btn btn-neutral" type="button">Lock</button>
+      <button id="refresh" class="btn btn-refresh" type="button">↻ Refresh from sheet</button>
+      <p id="last-loaded" class="muted small"></p>
+      <button id="lock" class="btn btn-lock" type="button">Lock</button>
     </div>
   </header>
 
