@@ -6,7 +6,7 @@
 (function () {
   'use strict';
 
-  var ENDPOINT = 'https://script.google.com/macros/s/AKfycbx3Ms74zb_Qmtm0oTsiR1xQiW4dZB8-LaidifwZ6s7x_UIfBk0iJc2bfkTYvwaWCllD/exec';
+  var ENDPOINT = 'https://script.google.com/macros/s/AKfycbysiTd8MU5cb7a_N9UShfCTYNY8WvDzPwQHkVOaz6mXf-y2oxBCvTnfv3wL8NhlQb7q/exec';
   var TOKEN_KEY = 'jobOffersPassphrase';
   var TABS = [
     { key: 'all', label: 'All' },
