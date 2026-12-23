@@ -3,38 +3,92 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Job Offers spike test</title>
-<style>
-  body { font-family: system-ui, sans-serif; margin: 1rem; max-width: 42rem; }
-  label { display: block; margin-top: 1rem; font-weight: 600; }
-  input { width: 100%; padding: .6rem; margin-top: .3rem; box-sizing: border-box; }
-  button { padding: .7rem 1rem; margin: .8rem .4rem 0 0; font-size: 1rem; }
-  pre { background: #111; color: #eee; padding: 1rem; overflow-x: auto;
-        white-space: pre-wrap; word-break: break-word; min-height: 8rem; }
-</style>
+<meta name="referrer" content="no-referrer">
+<title>Job Offers</title>
+<link rel="stylesheet" href="styles.css">
 </head>
 <body>
-<h1>Job Offers spike test</h1>
-<p>This page contains no job data. It only tests whether this origin can
-POST to the Apps Script endpoint and <strong>read</strong> the JSON reply.</p>
 
-<label>Apps Script /exec URL
-  <input id="endpoint" type="url" value="https://script.google.com/macros/s/AKfycbx3Ms74zb_Qmtm0oTsiR1xQiW4dZB8-LaidifwZ6s7x_UIfBk0iJc2bfkTYvwaWCllD/exec" autocomplete="off">
-</label>
-<label>Passphrase (never stored by this page)
-  <input id="token" type="password" autocomplete="off">
-</label>
+<!-- Passphrase gate -->
+<section id="gate" class="gate" hidden>
+  <form id="gate-form" class="gate-card">
+    <h1>Job Offers</h1>
+    <p class="muted">Enter the shared passphrase. It is stored only on this
+    device and sent only to the tracker endpoint.</p>
+    <label for="gate-input">Passphrase</label>
+    <input id="gate-input" type="password" autocomplete="current-password"
+           autocapitalize="off" autocorrect="off" spellcheck="false">
+    <p id="gate-error" class="error" role="alert" hidden></p>
+    <button id="gate-submit" type="submit" class="btn btn-teal">Unlock</button>
+  </form>
+</section>
 
-<div>
-  <button id="ping">1. Ping</button>
-  <button id="probe">2. Sheet probe (counts only)</button>
-  <button id="toggle">3. Toggle dummy</button>
-  <button id="wrong">4. Wrong passphrase</button>
-  <button id="nocors">5. Ping (no-cors)</button>
-  <button id="form">6. Ping (form-encoded)</button>
+<!-- Main interface -->
+<main id="app" hidden>
+  <header class="topbar">
+    <div>
+      <h1>Job Offers</h1>
+      <p id="stats" class="muted stats">Loading…</p>
+      <p id="last-loaded" class="muted small"></p>
+    </div>
+    <div class="topbar-actions">
+      <button id="refresh" class="btn btn-neutral" type="button">Refresh</button>
+      <button id="lock" class="btn btn-neutral" type="button">Lock</button>
+    </div>
+  </header>
+
+  <p id="notice" class="notice" role="status" hidden></p>
+
+  <nav id="tabs" class="tabs" aria-label="Offer categories"></nav>
+
+  <section class="controls">
+    <input id="search" type="search" placeholder="Search title, employer, country, notes…"
+           aria-label="Search offers">
+    <select id="filter-fit" aria-label="Filter by fit">
+      <option value="">Fit: all</option>
+    </select>
+    <select id="filter-country" aria-label="Filter by country">
+      <option value="">Country: all</option>
+    </select>
+    <select id="filter-applied" aria-label="Filter by applied status">
+      <option value="">Applied: all</option>
+      <option value="oknaa">Oknaa applied</option>
+      <option value="khaoula">Khaoula applied</option>
+      <option value="both">Both applied</option>
+      <option value="neither">Neither applied</option>
+    </select>
+    <select id="sort" aria-label="Sort offers">
+      <option value="newest">Sort: newest first</option>
+      <option value="fit">Sort: best fit first</option>
+    </select>
+  </section>
+
+  <p id="status" class="status" role="status"></p>
+  <section id="cards" class="cards"></section>
+  <div id="empty" class="empty" hidden>
+    <p class="muted" id="empty-text">No offers match these filters.</p>
+    <button id="retry" class="btn btn-neutral" type="button" hidden>Retry</button>
+  </div>
+</main>
+
+<!-- Delete confirmation -->
+<div id="modal-backdrop" class="modal-backdrop" hidden>
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+    <h2 id="modal-title">Delete this offer?</h2>
+    <p id="modal-body"></p>
+    <p>This permanently removes its row from the Google Sheet tracker,
+    including both cover letters. It cannot be undone.</p>
+    <p id="modal-error" class="error" role="alert" hidden></p>
+    <div class="modal-actions">
+      <button id="modal-cancel" class="btn btn-neutral" type="button">Cancel</button>
+      <button id="modal-confirm" class="btn btn-danger" type="button">Delete permanently</button>
+    </div>
+  </div>
 </div>
 
-<pre id="log">Ready.</pre>
+<div id="toast" class="toast" role="alert" hidden></div>
+
+<script src="cv.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
