@@ -8,6 +8,10 @@
 
   var ENDPOINT = 'https://script.google.com/macros/s/AKfycbysiTd8MU5cb7a_N9UShfCTYNY8WvDzPwQHkVOaz6mXf-y2oxBCvTnfv3wL8NhlQb7q/exec';
   var TOKEN_KEY = 'jobOffersPassphrase';
+  var CACHE_KEY = 'jobOffersCacheV1';
+  var API_TIMEOUT_MS = 30000;   // Apps Script cold starts can be slow
+  var LIST_ATTEMPTS = 3;        // list is idempotent, safe to retry
+  var REFRESH_LABEL = '↻ Refresh from sheet';
   var TABS = [
     { key: 'all', label: 'All' },
     { key: 'Unity roles', label: 'Unity' },
@@ -28,7 +32,8 @@
     token: null, offers: [], profiles: null, tab: 'all',
     search: '', fit: '', country: '', applied: '', sort: 'newest',
     expandedId: null, letterExpanded: {}, saving: {}, retry: {},
-    lastLoaded: 0, loading: false, loadError: null
+    lastLoaded: 0, loading: false, loadError: null,
+    loadPromise: null, profilesPromise: null
   };
 
   var $ = function (id) { return document.getElementById(id); };
@@ -50,15 +55,88 @@
   /* ---------- API ---------- */
   function api(payload) {
     payload.token = state.token;
-    return fetch(ENDPOINT, {
+    var controller = typeof AbortController !== 'undefined'
+      ? new AbortController() : null;
+    var timer = controller ? setTimeout(function () {
+      controller.abort();
+    }, API_TIMEOUT_MS) : null;
+    var opts = {
       method: 'POST',
       headers: { 'Content-Type': 'text/plain;charset=utf-8' },
       body: JSON.stringify(payload),
       redirect: 'follow', credentials: 'omit', cache: 'no-store'
-    }).then(function (res) {
-      if (!res.ok) throw new Error('Endpoint returned HTTP ' + res.status);
-      return res.json();
+    };
+    if (controller) opts.signal = controller.signal;
+    return fetch(ENDPOINT, opts).then(function (res) {
+      return res.text().then(function (text) {
+        if (!res.ok) {
+          var httpErr = new Error('Endpoint returned HTTP ' + res.status);
+          httpErr.status = res.status;
+          throw httpErr;
+        }
+        try { return JSON.parse(text); }
+        catch (e) {
+          // Apps Script sometimes serves an HTML error page with HTTP 200.
+          var parseErr = new Error('Endpoint returned a non-JSON response');
+          parseErr.retryable = true;
+          throw parseErr;
+        }
+      });
+    }).then(function (data) {
+      if (timer) clearTimeout(timer);
+      return data;
+    }, function (err) {
+      if (timer) clearTimeout(timer);
+      if (err && err.name === 'AbortError') {
+        var timeoutErr = new Error('Request timed out');
+        timeoutErr.retryable = true;
+        throw timeoutErr;
+      }
+      throw err;
     });
+  }
+
+  function isRetryable(err) {
+    if (!err) return false;
+    if (err.retryable) return true;
+    if (err.status) return err.status >= 500; // 4xx will not fix itself
+    return true; // network failure
+  }
+
+  // Retry with backoff — only for idempotent reads (the offers list).
+  function apiWithRetry(payload, attemptsLeft, delayMs) {
+    return api(payload).catch(function (err) {
+      if (attemptsLeft <= 1 || !isRetryable(err)) throw err;
+      return new Promise(function (resolve) {
+        setTimeout(resolve, delayMs);
+      }).then(function () {
+        return apiWithRetry(payload, attemptsLeft - 1, delayMs * 3);
+      });
+    });
+  }
+
+  /* ---------- last-good cache (this device only) ---------- */
+  function saveCache() {
+    try {
+      localStorage.setItem(CACHE_KEY, JSON.stringify({
+        savedAt: state.lastLoaded || Date.now(),
+        offers: state.offers
+      }));
+    } catch (e) { /* quota / private mode: cache is best-effort */ }
+  }
+  function readCache() {
+    try {
+      var raw = localStorage.getItem(CACHE_KEY);
+      if (!raw) return null;
+      var parsed = JSON.parse(raw);
+      if (!parsed || !Array.isArray(parsed.offers) || !parsed.offers.length) {
+        return null;
+      }
+      return parsed;
+    } catch (e) { return null; }
+  }
+  function clearCache() {
+    try { localStorage.removeItem(CACHE_KEY); } catch (e) { /* ignore */ }
   }
 
   function notice(message, isError) {
@@ -110,45 +188,72 @@
 
   els.lock.addEventListener('click', function () {
     try { localStorage.removeItem(TOKEN_KEY); } catch (e) { /* ignore */ }
+    clearCache();
     state.token = null; state.offers = []; state.profiles = null;
+    state.profilesPromise = null; state.lastLoaded = 0;
     state.expandedId = null;
     showGate();
   });
 
   /* ---------- loading ---------- */
+  // Concurrent callers (Refresh click, focus, visibilitychange, boot)
+  // all share the one in-flight request instead of racing or no-oping.
   function load(fromGate) {
-    if (state.loading) return Promise.resolve(false);
+    if (state.loadPromise) return state.loadPromise;
     state.loading = true;
     state.loadError = null;
-    if (!fromGate) els.status.textContent = 'Loading offers…';
     els.refresh.disabled = true;
-    return api({ action: 'list' }).then(function (data) {
-      if (!data.ok) {
-        state.loadError = data.error || 'error';
-        if (data.error === 'unauthorized' && !fromGate) {
-          try { localStorage.removeItem(TOKEN_KEY); } catch (e) { /* ignore */ }
-          state.token = null;
-          showGate('Passphrase no longer accepted — enter it again.');
+    els.refresh.textContent = '↻ Refreshing…';
+    els.refresh.setAttribute('aria-busy', 'true');
+    if (!fromGate) {
+      els.status.textContent = state.offers.length
+        ? 'Refreshing… showing the last synced offers meanwhile.'
+        : 'Loading offers…';
+    }
+    var promise = apiWithRetry({ action: 'list' }, LIST_ATTEMPTS, 1000)
+      .then(function (data) {
+        if (!data.ok) {
+          state.loadError = data.error || 'error';
+          if (data.error === 'unauthorized' && !fromGate) {
+            try { localStorage.removeItem(TOKEN_KEY); } catch (e) { /* ignore */ }
+            clearCache();
+            state.token = null; state.offers = []; state.lastLoaded = 0;
+            showGate('Passphrase no longer accepted — enter it again.');
+          }
+          return false;
         }
-        return false;
-      }
-      state.offers = dedupe(data.offers || []);
-      state.lastLoaded = Date.now();
-      return api({ action: 'profiles' }).then(function (p) {
-        if (p.ok) state.profiles = p.profiles;
+        state.offers = dedupe(data.offers || []);
+        state.lastLoaded = Date.now();
+        saveCache();
         return true;
-      }).catch(function () { return true; }); // CVs retry on demand
-    }).catch(function () {
-      state.loadError = 'network';
-      return false;
-    }).then(function (ok) {
-      state.loading = false;
-      els.refresh.disabled = false;
-      els.status.textContent = '';
-      if (ok) { renderAll(); }
-      else if (!fromGate) { renderLoadError(); }
-      return ok;
-    });
+      }).catch(function () {
+        state.loadError = 'network';
+        return false;
+      }).then(function (ok) {
+        state.loading = false;
+        if (state.loadPromise === promise) state.loadPromise = null;
+        els.refresh.disabled = false;
+        els.refresh.textContent = REFRESH_LABEL;
+        els.refresh.removeAttribute('aria-busy');
+        els.status.textContent = '';
+        if (ok) {
+          els.notice.hidden = true;
+          renderAll();
+          fetchProfilesInBackground();
+        } else if (!fromGate && state.loadError !== 'unauthorized') {
+          renderLoadError();
+        }
+        return ok;
+      });
+    state.loadPromise = promise;
+    return promise;
+  }
+
+  // CV profiles load after offers are on screen; they must never
+  // delay (or blank) the offers list.
+  function fetchProfilesInBackground() {
+    if (state.profiles || state.profilesPromise) return;
+    ensureProfiles().catch(function () { /* CV click retries on demand */ });
   }
 
   function dedupe(offers) {
@@ -163,8 +268,17 @@
     return out;
   }
 
+  // A failed refresh is never destructive: offers already on screen
+  // (fresh or from the last-good cache) stay exactly as they are.
   function renderLoadError() {
-    els.cards.innerHTML = '';
+    if (state.offers.length) {
+      var when = state.lastLoaded
+        ? ' synced ' + new Date(state.lastLoaded).toLocaleString()
+        : '';
+      notice('Could not refresh — showing the offers' + when +
+        '. Check your connection, then tap Refresh.', true);
+      return;
+    }
     els['empty-text'].textContent =
       'Could not load offers. Check your connection, then retry.';
     els.retry.hidden = false;
@@ -530,6 +644,7 @@
     }).then(function (data) {
       delete state.saving[key];
       if (data.ok && data.value === next) {
+        saveCache();
         state.savedFlash = key;
         notice(person.name + (next ? ' marked applied' : ' unmarked') +
           ' — ' + offer.title + ' at ' + offer.employer + '.');
@@ -600,11 +715,21 @@
   /* ---------- CV download / open ---------- */
   function ensureProfiles() {
     if (state.profiles) return Promise.resolve(state.profiles);
-    return api({ action: 'profiles' }).then(function (data) {
-      if (!data.ok) throw new Error(data.error || 'profiles failed');
-      state.profiles = data.profiles;
-      return state.profiles;
-    });
+    if (state.profilesPromise) return state.profilesPromise;
+    var promise = apiWithRetry({ action: 'profiles' }, LIST_ATTEMPTS, 1000)
+      .then(function (data) {
+        if (!data.ok) throw new Error(data.error || 'profiles failed');
+        state.profiles = data.profiles;
+        return state.profiles;
+      }).then(function (profiles) {
+        if (state.profilesPromise === promise) state.profilesPromise = null;
+        return profiles;
+      }, function (err) {
+        if (state.profilesPromise === promise) state.profilesPromise = null;
+        throw err;
+      });
+    state.profilesPromise = promise;
+    return promise;
   }
   function downloadCv(offer, personKey, openInstead) {
     var person = PEOPLE.filter(function (p) { return p.key === personKey; })[0];
@@ -672,6 +797,7 @@
     }).then(function (data) {
       if (!data.ok) throw new Error(data.error || 'delete failed');
       state.offers = state.offers.filter(function (o) { return o.id !== offer.id; });
+      saveCache();
       if (state.expandedId === offer.id) state.expandedId = null;
       deleteInFlight = false;
       pendingDelete = null;
@@ -695,11 +821,16 @@
   if (saved) {
     state.token = saved;
     showApp();
-    els.status.textContent = 'Loading offers…';
-    load(false).then(function (ok) {
-      if (!ok && state.loadError !== 'unauthorized') renderLoadError();
-    });
+    // Instant paint from the last successful sync, then refresh behind it.
+    var cached = readCache();
+    if (cached) {
+      state.offers = dedupe(cached.offers);
+      state.lastLoaded = cached.savedAt || 0;
+      renderAll();
+    }
+    load(false);
   } else {
+    clearCache(); // no stored passphrase: never show cached offers
     showGate();
   }
 })();
