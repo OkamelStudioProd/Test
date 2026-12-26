@@ -21,6 +21,43 @@
     { key: 'applied', label: 'Applied' }
   ];
   var FIT_RANK = { Strong: 0, Good: 1, Possible: 2, Stretch: 3 };
+
+  /* Effective fit (display rule only — the sheet's stored Fit is
+   * never changed): profile/requirements fit still decides the
+   * stored rating, and nothing is ever upgraded here. The one cap:
+   * an offer that is on-site or hybrid abroad cannot display or
+   * count as Strong, even if the profile match is perfect — it
+   * shows as Good. Strong is reserved for remote offers and for
+   * on-site/hybrid offers in Morocco. */
+  function effectiveFit(offer) {
+    var fit = offer.fit || '';
+    if (fit !== 'Strong') return fit;
+    var country = String(offer.country || '').trim().toLowerCase();
+    var workplace = String(offer.workplace || '').toLowerCase();
+    var tab = String(offer.tab || '');
+    if (country === 'morocco' || tab.indexOf('Morocco') === 0 ||
+        workplace.indexOf('morocco') !== -1) {
+      return 'Strong'; // Morocco-based: no cap
+    }
+    var hybrid = /\bhybrid\b/.test(workplace);
+    var onsite = /on-?site|in-?person|in[ -]office|on[ -]premises?/.test(workplace);
+    var remote = /\bremote\b|work from (home|anywhere)|fully remote/.test(workplace) ||
+      country.indexOf('remote') === 0;
+    // Hybrid abroad always caps (office days abroad are required).
+    // On-site abroad caps unless remote is offered as a real
+    // alternative ("remote or <office>"); "remote work if required"
+    // alongside an on-site base still caps.
+    var remoteAlternative =
+      /remote[^.;]*\bor\b|\bor\b[^.;]*remote|remote option|remote-first/.test(workplace);
+    if (hybrid) return 'Good';
+    if (onsite && !remoteAlternative) return 'Good';
+    if (!remote && country && country.indexOf('remote') !== 0) {
+      // A named country abroad with no remote mention at all:
+      // the role is based there, so it caps like on-site abroad.
+      return 'Good';
+    }
+    return 'Strong';
+  }
   var PEOPLE = [
     { key: 'oknaa', name: 'Oknaa', fullName: 'Mohammad Laadidaoui',
       field: 'appliedOknaa', letter: 'letterOknaa' },
@@ -311,7 +348,7 @@
   }
   function matchesSearch(o) {
     if (!state.search) return true;
-    var hay = [o.title, o.employer, o.country, o.workplace, o.whyFit,
+    var hay = [o.title, o.employer, o.country, o.workplace, effectiveFit(o), o.whyFit,
                o.contractSalary, o.eligibility, o.contacts]
       .join(' ').toLowerCase();
     return state.search.toLowerCase().split(/\s+/).every(function (w) {
@@ -330,7 +367,7 @@
   function visibleOffers() {
     var list = tabOffers().filter(function (o) {
       return matchesSearch(o) && matchesApplied(o) &&
-        (!state.fit || o.fit === state.fit) &&
+        (!state.fit || effectiveFit(o) === state.fit) &&
         (!state.country || o.country === state.country);
     });
     function dateKey(o) {
@@ -338,8 +375,9 @@
     }
     list.sort(function (a, b) {
       if (state.sort === 'fit') {
-        var ra = FIT_RANK[a.fit] !== undefined ? FIT_RANK[a.fit] : 99;
-        var rb = FIT_RANK[b.fit] !== undefined ? FIT_RANK[b.fit] : 99;
+        var fa = effectiveFit(a), fb = effectiveFit(b);
+        var ra = FIT_RANK[fa] !== undefined ? FIT_RANK[fa] : 99;
+        var rb = FIT_RANK[fb] !== undefined ? FIT_RANK[fb] : 99;
         if (ra !== rb) return ra - rb;
       }
       var da = dateKey(a), db = dateKey(b);
@@ -358,7 +396,7 @@
   function renderStats() {
     var o = state.offers;
     var strongNeither = o.filter(function (x) {
-      return x.fit === 'Strong' && !x.appliedOknaa && !x.appliedKhaoula;
+      return effectiveFit(x) === 'Strong' && !x.appliedOknaa && !x.appliedKhaoula;
     }).length;
     var stat = function (n, label) {
       return '<div class="stat"><span class="stat-num">' + n +
@@ -403,7 +441,7 @@
     return out;
   }
   function renderFilterOptions() {
-    var fits = distinctSorted(state.offers.map(function (o) { return o.fit; }),
+    var fits = distinctSorted(state.offers.map(function (o) { return effectiveFit(o); }),
       function (a, b) {
         var ra = FIT_RANK[a] !== undefined ? FIT_RANK[a] : 99;
         var rb = FIT_RANK[b] !== undefined ? FIT_RANK[b] : 99;
@@ -541,14 +579,15 @@
 
   function cardHtml(offer) {
     var expanded = state.expandedId === offer.id;
+    var fit = effectiveFit(offer);
     var metaRest = [offer.country, offer.postDate]
       .filter(Boolean).join(' · ');
     return '<article class="card" data-id="' + esc(offer.id) + '">' +
       '<div class="card-main"><div class="card-body">' +
       '<h2>' + esc(offer.title) + ' ' +
-      (offer.fit
-        ? '<span class="badge' + (offer.fit === 'Strong' ? ' badge-strong' : '') +
-          '">' + esc(offer.fit) + '</span> '
+      (fit
+        ? '<span class="badge' + (fit === 'Strong' ? ' badge-strong' : '') +
+          '">' + esc(fit) + '</span> '
         : '') +
       '<span class="category">' + esc(offer.tabLabel || offer.tab) +
       '</span></h2>' +
